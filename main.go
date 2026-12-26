@@ -1,4 +1,4 @@
-// Command encore-card organizes a local TI-99/4A collection for Encore-4A.
+// Command ti99-organizer identifies, deduplicates and organizes TI-99/4A software.
 package main
 
 import (
@@ -28,7 +28,7 @@ func main() {
 	flag.BoolVar(&opt.extract, "extract", true, "also extract short BASIC programs from disks")
 	flag.StringVar(&opt.loaders, "loaders", "", "optional folder containing XBASIC.SYS")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: encore-card [options] SOURCE [DESTINATION]\n       encore-card -build-catalog CLEANED_SOURCE NEW_TSV\nSource is a folder, ZIP, TI file, or direct download URL. Destination defaults to the current directory.")
+		fmt.Fprintln(os.Stderr, "Usage: ti99-organizer [options] SOURCE [DESTINATION]\n       ti99-organizer -build-catalog CLEANED_SOURCE NEW_TSV\nSource is a folder, ZIP, TI file, or direct download URL. Destination defaults to the current directory.")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -38,7 +38,7 @@ func main() {
 	}
 	if *build {
 		if err := buildCatalog(flag.Arg(0), flag.Arg(1)); err != nil {
-			fmt.Fprintln(os.Stderr, "encore-card:", err)
+			fmt.Fprintln(os.Stderr, "ti99-organizer:", err)
 			os.Exit(1)
 		}
 		return
@@ -48,7 +48,7 @@ func main() {
 		dst = "."
 	}
 	if err := run(flag.Arg(0), dst, opt); err != nil {
-		fmt.Fprintln(os.Stderr, "encore-card:", err)
+		fmt.Fprintln(os.Stderr, "ti99-organizer:", err)
 		os.Exit(1)
 	}
 }

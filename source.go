@@ -34,7 +34,7 @@ func download(link string) (string, func(), error) {
 	if r.ContentLength > limit {
 		return "", nil, errors.New("download exceeds 4 GiB")
 	}
-	tmp, err := os.MkdirTemp("", "encore-card-")
+	tmp, err := os.MkdirTemp("", "ti99-organizer-")
 	if err != nil {
 		return "", nil, err
 	}

@@ -1,47 +1,49 @@
-# Encore-4A card organizer
+# TI-99/4A Software Organizer
 
-Turn a folder of TI-99/4A downloads into a library you can copy to a FAT32 micro flash card. The organizer reads your own files. It contains title metadata and Encore loader routines. It includes no games or Extended BASIC interpreter.
+Turn a folder of TI-99/4A downloads into an organized library of cartridges, disks, TI BASIC and Extended BASIC programs. `ti99-organizer` recognizes 48,260 items by their contents, so even a file named `001.dsk` can get a descriptive title.
+
+The organizer removes duplicates, groups related disks and extracts BASIC programs while keeping the original disk images. You can use the library on your computer or copy it to an Encore-4A card. Supply your own software. No games or Extended BASIC interpreter are included.
 
 ## Install
 
 With Go 1.25 or newer installed, run
 
 ```sh
-go install github.com/Distortions81/encore-card@latest
+go install github.com/Distortions81/ti99-organizer@latest
 ```
 
 The executable includes the fingerprint database and launcher routines. You can also [build it from source](#building).
 
 ## Quick start
 
-Run the executable in a terminal. On Windows PowerShell use `.\encore-card.exe` in place of `encore-card`. On Linux use `./encore-card` if the executable is in your current directory.
+Run the executable in a terminal. On Windows PowerShell use `.\ti99-organizer.exe` in place of `ti99-organizer`. On Linux use `./ti99-organizer` if the executable is in your current directory.
 
 ```sh
-encore-card -dry-run "/path/to/TI downloads" "./Card"
-encore-card "/path/to/TI downloads" "./Card"
-encore-card "/path/to/collection.zip" "./AnotherCard"
+ti99-organizer -dry-run "/path/to/TI downloads" "./Library"
+ti99-organizer "/path/to/TI downloads" "./Library"
+ti99-organizer "/path/to/collection.zip" "./AnotherLibrary"
 ```
 
 With no destination, the output goes directly into your working directory.
 
 ```sh
-mkdir Card
-cd Card
-encore-card "../downloads"
+mkdir Library
+cd Library
+ti99-organizer "../downloads"
 ```
 
 A single supported file or a direct HTTP or HTTPS download link also works. For a website with many download links, save the downloads to a folder first. Use trusted sources and software you have permission to copy.
 
 ```sh
-encore-card -loaders "../my-loaders" "../disk-collection.zip" "./Card"
-encore-card -extract=false "../downloads" "./DisksAndLoosePrograms"
+ti99-organizer -loaders "../my-loaders" "../disk-collection.zip" "./Library"
+ti99-organizer -extract=false "../downloads" "./DisksAndLoosePrograms"
 ```
 
 - `-dry-run` reads the source and checks for destination conflicts without creating card files. A direct download still uses a temporary file.
 - `-extract=false` keeps the disks and skips additional extraction of their BASIC programs.
 - `-loaders DIR` uses an existing supported Encore `XBASIC.SYS` from DIR. The organizer also looks in the source collection.
 
-**Use a fresh destination outside the input tree.** The five main folders may already exist if empty. Existing content in them or an existing README.TXT or FAVS.TXT stops the operation. Unrelated files are left alone. A new card starts with blank favorites. No formatting, deletion of source files, firmware changes, or card ejection is performed. The organizer reads each output file back to check its contents. Copy the contents of the destination to the card root, then eject the card.
+**Use a fresh destination outside the input tree.** The five main folders may already exist if empty. Existing content in them or an existing README.TXT or FAVS.TXT stops the operation. Unrelated files are left alone. The organizer reads each output file back to verify its contents.
 
 ## What gets organized
 
@@ -58,14 +60,18 @@ The bundled index identifies 48,260 known items by content. It covers 9,780 TI B
 
 Matching disk bytes, matching cartridge sets and equivalent BASIC saves are deduplicated. For BASIC, a normalized line-pointer table identifies equivalent saves at different memory addresses. A loose file takes priority over an extracted copy. The organizer keeps the complete disk image since some programs depend on companion files. PC99 track images, XB long format, arbitrary cartridge hardware and malformed data are outside the supported formats. Ambiguous cartridge pairs are skipped. The first twelve skips are reported.
 
-**Extended BASIC needs your own interpreter.** Include the supported Extended BASIC .C and .G pair or provide a compatible XBASIC.SYS. The organizer checks the interpreter hash before building the per-folder loaders. Without it, XB programs are still written, but the Encore browser hides them. Add the interpreter and run again into a fresh destination. TIBASIC.SYS is generated automatically. Classification, program dialect detection and titles inferred from text can be wrong. Verify important entries on hardware.
+## Encore-4A compatibility
+
+The output includes Encore launcher files, blank favorites lists and a card setup README. You can ignore these when using the library on your computer. To use the library with Encore, copy the contents of the destination to the root of a FAT32 micro flash card, then eject it.
+
+**Launching Extended BASIC programs on Encore requires your own interpreter.** Include the supported Extended BASIC .C and .G pair or provide a compatible XBASIC.SYS. The organizer checks the interpreter hash before building the per-folder loaders. Without it, XB programs are still written, but the Encore browser hides them. Add the interpreter and run again into a fresh destination. TIBASIC.SYS is generated automatically. Classification, program dialect detection and titles inferred from text can be wrong. Verify important entries on hardware.
 
 ## Rebuild the fingerprint database
 
-Use a cleaned Encore card folder or ZIP as the reference. Run this from the directory containing the executable. The output must be a new file.
+Use a previously organized folder or ZIP as the reference. Run this from the directory containing the executable. The output must be a new file.
 
 ```sh
-./encore-card -build-catalog "cleaned-card.zip" titles.new.tsv
+./ti99-organizer -build-catalog "cleaned-card.zip" titles.new.tsv
 ```
 
 The source needs the main folders at its root. Put cleaned titles under their category, optionally in an alphabetical folder. Keep each disk set together under its own named subfolder. The builder ignores support files and DUMPS. It indexes the loose programs already in BASIC and XBASIC and hashes whole disks separately. It does not infer labels from the previous index or extract extra programs in this mode.
@@ -79,8 +85,8 @@ To update the bundled database, replace `titles.tsv` in the organizer source wit
 Build from the repository root with Go 1.25 or newer. The organizer uses only the Go standard library.
 
 ```sh
-git clone https://github.com/Distortions81/encore-card.git
-cd encore-card
+git clone https://github.com/Distortions81/ti99-organizer.git
+cd ti99-organizer
 go test ./...
 go build .
 ```
