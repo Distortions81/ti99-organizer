@@ -85,10 +85,8 @@ func TestDownloadAndDisk(t *testing.T) {
 		t.Fatal(e)
 	}
 	for name, data := range map[string][]byte{
-		"DISKS/Puzzle & Strategy/Chess.DSK":   image,
-		"BASIC/Puzzle & Strategy/Chess.BAS":   b,
-		"BASIC/Puzzle & Strategy/TIBASIC.SYS": loader(tiStub),
-		"DUMPS/FAVS.TXT":                      favorites,
+		"DISKS/Puzzle & Strategy/Chess.DSK": image,
+		"BASIC/Puzzle & Strategy/Chess.BAS": b,
 	} {
 		if !bytes.Equal(data, read(t, filepath.Join(out, name))) {
 			t.Fatal(name)
@@ -99,17 +97,11 @@ func TestDownloadAndDisk(t *testing.T) {
 		if e != nil {
 			return e
 		}
-		if d.IsDir() && len(read(t, filepath.Join(p, "FAVS.TXT"))) != 512 {
-			t.Fatal(p)
-		}
-		if strings.HasSuffix(p, ".DSK") {
+		if !d.IsDir() {
 			n++
 		}
-		if strings.HasSuffix(p, ".doc") {
-			t.Fatal(p)
-		}
 		return nil
-	}); e != nil || n != 1 {
+	}); e != nil || n != 2 {
 		t.Fatal(e, n)
 	}
 }
@@ -186,7 +178,7 @@ func TestLayout(t *testing.T) {
 	}
 	pairs := 0
 	for name := range files {
-		if len(filepath.Base(name)) > 32 {
+		if !strings.HasPrefix(name, "CARTS/Arcade/A/A Very Long Cartridge Game Name Testing ") {
 			t.Fatal(name)
 		}
 		if strings.HasSuffix(name, ".C") {
@@ -196,7 +188,7 @@ func TestLayout(t *testing.T) {
 			pairs++
 		}
 	}
-	if pairs != 552 {
+	if pairs != 552 || len(files) != 1104 {
 		t.Fatal(pairs)
 	}
 }
@@ -207,14 +199,14 @@ func TestDestinationAndRollback(t *testing.T) {
 	if e := run(src, src+"/sub", options{}); e == nil {
 		t.Fatal("overlapping destination")
 	}
-	put(t, out+"/favs.txt", []byte("keep"))
+	put(t, out+"/basic", []byte("keep"))
 	if e := run(src, out, options{}); e == nil {
 		t.Fatal("case collision")
 	}
-	if string(read(t, out+"/favs.txt")) != "keep" {
+	if string(read(t, out+"/basic")) != "keep" {
 		t.Fatal("overwritten")
 	}
-	e := writeCard(out, card{"BASIC/new": memory([]byte("temporary")), "favs.txt": memory([]byte("reject"))})
+	e := writeLibrary(out, outputFiles{"BASIC/new": memory([]byte("temporary")), "basic": memory([]byte("reject"))})
 	if e == nil {
 		t.Fatal("overwrite")
 	}
@@ -230,7 +222,7 @@ func TestGroupAndTitles(t *testing.T) {
 		}
 	}
 	l := newCollection()
-	for i := 1; i <= 3; i++ {
+	for i := 1; i <= 12; i++ {
 		p := fmt.Sprintf("Tunnels of Doom Disk %d", i)
 		l.software[p] = item{title{"DISKS", "Other", "", p}, map[string]blob{".DSK": {}}, p}
 	}
@@ -238,7 +230,7 @@ func TestGroupAndTitles(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, ok := tree["DISKS/Adventure & RPG/Tunnels of Doom/Tunnels of Doom 2.DSK"]; !ok {
+	if _, ok := tree["DISKS/Adventure & RPG/Tunnels of Doom/Tunnels of Doom 12.DSK"]; !ok {
 		t.Fatal("not grouped")
 	}
 }
@@ -249,7 +241,32 @@ func TestNoExtraction(t *testing.T) {
 	if err := run(src, out, options{}); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadDir(out + "/BASIC"); len(b) != 1 || b[0].Name() != "FAVS.TXT" {
-		t.Fatal(b)
+	if _, err := os.Stat(out + "/BASIC"); !os.IsNotExist(err) {
+		t.Fatalf("unexpected BASIC directory or error: %v", err)
+	}
+}
+
+func TestSoftwareOnly(t *testing.T) {
+	src, out := t.TempDir(), t.TempDir()
+	put(t, out+"/README.TXT", []byte("keep"))
+	put(t, src+"/other.sys", []byte("ignored"))
+	put(t, src+"/test.xb", []byte("100 CALL CLEAR :: PRINT 1"))
+	if err := run(src, out, options{}); err != nil {
+		t.Fatal(err)
+	}
+	if string(read(t, out+"/README.TXT")) != "keep" {
+		t.Fatal("existing file changed")
+	}
+	files, err := filepath.Glob(filepath.Join(out, "XBASIC", "*", "*.XB"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	if err := filepath.WalkDir(out, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && p != files[0] && d.Name() != "README.TXT" {
+			t.Errorf("unexpected output %s", p)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

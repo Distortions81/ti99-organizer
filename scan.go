@@ -4,8 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
-	_ "embed"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -15,20 +13,6 @@ import (
 	"slices"
 	"strings"
 )
-
-//go:embed tibasic.hex
-var tiStub string
-
-//go:embed xbasic.hex
-var xbStub string
-
-func loader(s string) []byte {
-	b, e := hex.DecodeString(strings.TrimSpace(s))
-	if e != nil || len(b) > 8192 {
-		panic("invalid embedded loader")
-	}
-	return append(b, make([]byte, 8192-len(b))...)
-}
 
 type title struct{ top, category, group, name string }
 type item struct {
@@ -40,12 +24,10 @@ type cartridge struct {
 	cpu, grom []byte
 	name      string
 	bad       bool
-	dump      bool
 }
 type collection struct {
 	software                                map[string]item
 	carts                                   map[string]*cartridge
-	xb                                      []byte
 	skipped, extracted, matched, duplicates int
 	archives                                []io.Closer
 	total                                   int64
@@ -216,10 +198,6 @@ func (c *collection) walk(tree fs.FS, prefix string, extract bool) error {
 		case ".RPK":
 			max = 1024 * 1024
 		case ".C", ".G", ".GRM", ".BIN", ".ROM", ".BAS", ".XB", ".TFI", ".TIFILES", ".B99", ".X99":
-		case ".SYS":
-			if !strings.EqualFold(d.Name(), "XBASIC.SYS") {
-				return nil
-			}
 		default:
 			// TI archives also contain extensionless TIFILES and raw PROGRAMs.
 			if ext != "" {
@@ -246,12 +224,6 @@ func (c *collection) walk(tree fs.FS, prefix string, extract bool) error {
 			return fmt.Errorf("reading %s: %w", full, e)
 		}
 		switch ext {
-		case ".SYS":
-			if len(b) != 57344 || !validXB(b) {
-				c.skip(full, "unrecognized XBASIC.SYS")
-			} else if c.xb == nil {
-				c.xb = append(b[:49152:49152], loader(xbStub)...)
-			}
 		case ".DSK":
 			if !validDisk(b) {
 				c.skip(full, "unsupported sector image")
@@ -326,7 +298,7 @@ func (c *collection) walk(tree fs.FS, prefix string, extract bool) error {
 			id := prefix + path.Dir(p) + "/" + strings.ToUpper(name)
 			pair := c.carts[id]
 			if pair == nil {
-				pair = &cartridge{name: name, dump: strings.EqualFold(strings.Split(p, "/")[0], "DUMPS")}
+				pair = &cartridge{name: name}
 				c.carts[id] = pair
 			}
 			slot := &pair.cpu
@@ -367,9 +339,6 @@ func (c *collection) walk(tree fs.FS, prefix string, extract bool) error {
 	})
 }
 
-const xbHash = "86c678ba4a58f4d7b4ca5afa42e44954da0d0f48f1916ed26227d7f07a2afbac"
-const eaHash = "e945e2b4c0ce1834910342e246c79c0ff473a44927cd97726502ef0e8fb29d8e"
-
 func (c *collection) cart(src string, p cartridge) {
 	a, g := p.cpu, p.grom
 	if p.bad {
@@ -394,7 +363,6 @@ func (c *collection) cart(src string, p cartridge) {
 		parts[".G"] = memory(g)
 	}
 	// Include the CPU bank count so equal bytes with different wiring stay distinct.
-	image := bytes.Join([][]byte{a, g}, nil)
 	key := cartKey(a, g)
 	name := pretty(p.name)
 	if vague(name) {
@@ -413,26 +381,5 @@ func (c *collection) cart(src string, p cartridge) {
 		}
 	}
 	t := title{top: "CARTS", name: name}
-	hash := fmt.Sprintf("%x", sha256.Sum256(image))
-	if p.dump {
-		t.top = "DUMPS"
-		key = "dump:" + key
-	} else if len(a) == 16384 && hash == xbHash {
-		t.name = "EXTENDED BASIC"
-		copy(image[16384+0x3c8:], []byte{0x05, 0xe0, 0x10})
-		if c.xb == nil {
-			c.xb = append(image, loader(xbStub)...)
-		}
-	} else if len(a) == 0 && hash == eaHash {
-		t.name = "EDITOR-ASSEMBLER"
-	}
 	c.add(key, item{t, parts, src})
-}
-
-// Check the interpreter independently of the version of the appended loader.
-func validXB(b []byte) bool {
-	if len(b) != 57344 {
-		return false
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(b[:49152])) == "5a4765b23613c4b809a8d988e39b8044d967a166110b1e2cbf7a236d374628d1"
 }

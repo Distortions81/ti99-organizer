@@ -71,7 +71,10 @@ func indexCleanTree(tree fs.FS, log io.Writer) (map[string]title, error) {
 		if p == "." {
 			return nil
 		}
-		if strings.HasPrefix(d.Name(), ".") || d.Name() == "__MACOSX" || p == "DUMPS" {
+		if d.IsDir() && !strings.Contains(p, "/") && !slices.Contains(roots, p) {
+			return fs.SkipDir
+		}
+		if strings.HasPrefix(d.Name(), ".") || d.Name() == "__MACOSX" {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
@@ -101,10 +104,7 @@ func indexCleanTree(tree fs.FS, log io.Writer) (map[string]title, error) {
 		name := strings.TrimSuffix(d.Name(), path.Ext(p))
 		t := title{top: top, name: name}
 		if len(fields) == 2 {
-			if top != "CARTS" || (name != "EXTENDED BASIC" && name != "EDITOR-ASSEMBLER") {
-				return fmt.Errorf("missing category in %q", p)
-			}
-			t.category = "Programming"
+			t.category = category(name)
 		} else {
 			t.category = fields[1]
 			if top == "DISKS" && len(fields) == 4 && !rangeFolder.MatchString(fields[2]) {
@@ -115,8 +115,8 @@ func indexCleanTree(tree fs.FS, log io.Writer) (map[string]title, error) {
 			return fmt.Errorf("missing name in %q", p)
 		}
 		for _, s := range []string{t.category, t.group, t.name} {
-			if s != "" && (len(s) > 28 || clean(s) != s) {
-				return fmt.Errorf("invalid card label %q in %q", s, p)
+			if s != "" && (len(s) > maxStem || clean(s) != s) {
+				return fmt.Errorf("invalid library label %q in %q", s, p)
 			}
 		}
 		b, e := readBounded(tree, p, 360*1024)
@@ -160,19 +160,13 @@ func indexCleanTree(tree fs.FS, log io.Writer) (map[string]title, error) {
 	if err != nil {
 		return nil, err
 	}
-	for stem, x := range pairs {
-		if path.Dir(stem) == "CARTS" {
-			sum := fmt.Sprintf("%x", sha256.Sum256(append(x.cpu, x.grom...)))
-			if !(x.info.name == "EXTENDED BASIC" && len(x.cpu) == 16384 && sum == xbHash || x.info.name == "EDITOR-ASSEMBLER" && len(x.cpu) == 0 && sum == eaHash) {
-				return nil, fmt.Errorf("unrecognized launcher %q", stem)
-			}
-		}
+	for _, x := range pairs {
 		if err := add(cartKey(x.cpu, x.grom), x.info); err != nil {
 			return nil, err
 		}
 	}
 	if len(records) == 0 {
-		return nil, fmt.Errorf("no software in cleaned card tree")
+		return nil, fmt.Errorf("no software in organized library")
 	}
 	return records, nil
 }

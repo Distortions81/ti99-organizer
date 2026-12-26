@@ -18,7 +18,7 @@ type program struct {
 	joystick, sprite, collision bool
 }
 
-// Validate the same single-image PROGRAM format as shelf/xbasic.py. Rebase a
+// Validate the TI single-image PROGRAM format. Rebase a
 // separate copy to >3FFF only for matching different saves of the same code.
 func parseProgram(b []byte) (program, bool) {
 	var p program

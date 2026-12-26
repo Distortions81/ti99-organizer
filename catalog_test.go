@@ -19,9 +19,8 @@ func TestCleanCatalog(t *testing.T) {
 		"DISKS/Programming/TI Forth/Source A.DSK": {Data: img},
 		"CARTS/Arcade/Space Ball.C":               {Data: cpu},
 		"CARTS/Arcade/Space Ball.G":               {Data: grom},
-		"CARTS/FAVS.TXT":                          {Data: favorites},
-		"BASIC/TIBASIC.SYS":                       {Data: loader(tiStub)},
-		"DUMPS/Unknown.C":                         {Data: cpu},
+		"notes.txt":                               {Data: []byte("ignored")},
+		"Other/Unknown.C":                         {Data: cpu},
 	}
 	db, err := indexCleanTree(tree, io.Discard)
 	if err != nil {
@@ -49,12 +48,12 @@ func TestCleanCatalog(t *testing.T) {
 	if err := c.scan(files, true); err != nil {
 		t.Fatal(err)
 	}
-	card, err := c.layout()
+	out, err := c.layout()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"BASIC/Space/Ship.BAS", "DISKS/Programming/TI Forth/Source A.DSK", "CARTS/Arcade/Space Ball.C", "CARTS/Arcade/Space Ball.G"} {
-		if _, ok := card[path]; !ok {
+		if _, ok := out[path]; !ok {
 			t.Error(path)
 		}
 	}

@@ -18,17 +18,15 @@ import (
 
 type options struct {
 	dry, extract bool
-	loaders      string
 }
 
 func main() {
 	var opt options
-	build := flag.Bool("build-catalog", false, "build a new metadata TSV from a cleaned card directory or ZIP")
+	build := flag.Bool("build-catalog", false, "build a new metadata TSV from an organized library directory or ZIP")
 	flag.BoolVar(&opt.dry, "dry-run", false, "scan and check the destination without writing")
 	flag.BoolVar(&opt.extract, "extract", true, "also extract short BASIC programs from disks")
-	flag.StringVar(&opt.loaders, "loaders", "", "optional folder containing XBASIC.SYS")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: ti99-organizer [options] SOURCE [DESTINATION]\n       ti99-organizer -build-catalog CLEANED_SOURCE NEW_TSV\nSource is a folder, ZIP, TI file, or direct download URL. Destination defaults to the current directory.")
+		fmt.Fprintln(os.Stderr, "Usage: ti99-organizer [options] SOURCE [DESTINATION]\n       ti99-organizer -build-catalog LIBRARY NEW_TSV\nSource is a folder, ZIP, TI file, or direct download URL. Destination defaults to the current directory.")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -53,7 +51,7 @@ func main() {
 	}
 }
 
-var roots = []string{"BASIC", "XBASIC", "CARTS", "DISKS", "DUMPS"}
+var roots = []string{"BASIC", "XBASIC", "CARTS", "DISKS"}
 
 // Resolve symlinks even when the destination's last components are new.
 func resolve(name string) (string, error) {
@@ -93,16 +91,6 @@ func run(source, dest string, opt options) error {
 	}
 	lib := newCollection()
 	defer lib.close()
-	if opt.loaders != "" {
-		data, e := readBounded(os.DirFS(opt.loaders), "XBASIC.SYS", 57344)
-		if e != nil {
-			return e
-		}
-		if !validXB(data) {
-			return errors.New("unrecognized XBASIC.SYS")
-		}
-		lib.xb = append(data[:49152:49152], loader(xbStub)...)
-	}
 	if err = scanSource(lib, source, dst, opt.extract); err != nil {
 		return err
 	}
@@ -123,14 +111,14 @@ func run(source, dest string, opt options) error {
 		fmt.Printf("Dry run. Would write %d files to %s\n", len(layout), dst)
 		return nil
 	}
-	if err = writeCard(dst, layout); err != nil {
+	if err = writeLibrary(dst, layout); err != nil {
 		return err
 	}
 	fmt.Printf("Verified %d files in %s\n", len(layout), dst)
 	return nil
 }
 
-// A clean tree avoids mixing range folders, cartridge pairs or favorites from different runs.
+// A clean tree avoids mixing categories or cartridge pairs from different runs.
 func checkDest(dst string) error {
 	entries, err := os.ReadDir(dst)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -141,7 +129,7 @@ func checkDest(dst string) error {
 	}
 	for _, d := range entries {
 		n := strings.ToUpper(strings.TrimRight(d.Name(), " ."))
-		if slices.Contains(roots, n) || n == "FAVS.TXT" || n == "README.TXT" {
+		if slices.Contains(roots, n) {
 			if d.Name() == n && d.IsDir() {
 				children, e := os.ReadDir(filepath.Join(dst, n))
 				if e != nil {
@@ -190,9 +178,9 @@ func (b blob) read() ([]byte, error) {
 	return data, err
 }
 
-type card map[string]blob
+type outputFiles map[string]blob
 
-func writeCard(dst string, files card) (err error) {
+func writeLibrary(dst string, files outputFiles) (err error) {
 	if err = os.MkdirAll(dst, 0755); err != nil {
 		return err
 	}
@@ -221,7 +209,6 @@ func writeCard(dst string, files card) (err error) {
 		name := filepath.FromSlash(p)
 		dir := filepath.Dir(name)
 		if !dirs[dir] {
-			// Every ancestor has a FAVS.TXT, but it may sort after a child.
 			var chain []string
 			for d := dir; !dirs[d]; d = filepath.Dir(d) {
 				chain = append(chain, d)
