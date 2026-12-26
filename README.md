@@ -91,12 +91,6 @@ go test ./...
 go build .
 ```
 
-## Data and credits
-
-The BASIC tokenizer is adapted from TapeDeck99. The metadata in titles.tsv uses cleaned titles from TapeDeck99, the TI-99 software library, historical catalogs and the organized Encore disk and cartridge collections. Each row contains SHA-256, main folder, category, optional disk group and title, separated by tabs. Disk keys use the image bytes. Cartridge keys use one byte for CPU bank count followed by CPU and GROM data. Program keys use the normalized first and last table addresses as two big-endian words followed by the relocated body. The topic rules in topics.tsv are applied in file order to break ties.
-
-The two `.hex` files contain the Encore launcher routines written for the TI Graphics Programming Language. The Extended BASIC interpreter comes from the user’s own cartridge image.
-
 ## License
 
 [MIT](LICENSE). The license covers the organizer. Your own software collection remains subject to its original licenses.
