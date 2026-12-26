@@ -26,7 +26,40 @@ Add `-dry-run` before the source to preview file counts. Run `ti99-organizer -h`
 
 ## Example results
 
-For this example, we gave five files generic names to see what the organizer could identify by content.
+Here's part of an organized library with one cartridge folder expanded.
+
+```text
+Library/
+├── BASIC/
+├── CARTS/
+│   ├── Adventure & RPG/
+│   │   ├── Adventure.G
+│   │   ├── Fantasy.C
+│   │   ├── Fantasy.G
+│   │   ├── Hunt the Wumpus.G
+│   │   ├── King of the Castle.C
+│   │   ├── Return to Pirate's Isle.C
+│   │   ├── Return to Pirate's Isle.G
+│   │   ├── The Castle.C
+│   │   ├── Treasure Island.C
+│   │   ├── Treasure Island.G
+│   │   └── Tunnels of Doom.G
+│   ├── Arcade/
+│   ├── Business & Finance/
+│   ├── Education/
+│   ├── Graphics & Demos/
+│   ├── Music & Sound/
+│   ├── Other/
+│   ├── Programming/
+│   ├── Puzzle & Strategy/
+│   ├── Space/
+│   └── Utilities/
+├── DISKS/
+└── XBASIC/
+```
+
+<details>
+<summary>See how the organizer renames files and skips duplicates</summary>
 
 | In `Downloads/` | In `Library/` |
 | --- | --- |
@@ -41,5 +74,7 @@ The organizer also extracted two Extended BASIC programs from the Yahtzee disk a
 XBASIC/Graphics & Demos/Rotate.XB
 XBASIC/Puzzle & Strategy/Yahtxb.XB
 ```
+
+</details>
 
 [MIT License](LICENSE)
