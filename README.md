@@ -22,8 +22,24 @@ ti99-organizer "./Downloads" "./Library"
 
 The first argument can be a folder, ZIP, single file or direct download URL. Choose a fresh destination outside the source folder. Omit the destination to use the current directory.
 
-The organizer sorts software by subject under `BASIC`, `XBASIC`, `CARTS` and `DISKS`, creating only the folders it needs.
-
 Add `-dry-run` before the source to preview file counts. Run `ti99-organizer -h` for all options.
+
+## Example results
+
+For this example, we gave five files generic names to see what the organizer could identify by content.
+
+| In `Downloads/` | In `Library/` |
+| --- | --- |
+| `game.bas` and its duplicate `copy.bas` | `BASIC/Puzzle & Strategy/Hangman.BAS` |
+| `romC.bin` | `CARTS/Space/Parsec.C` |
+| `romG.bin` | `CARTS/Space/Parsec.G` |
+| `001.dsk` | `DISKS/Puzzle & Strategy/Yahtzee.DSK` |
+
+The organizer also extracted two Extended BASIC programs from the Yahtzee disk and kept the disk image intact.
+
+```text
+XBASIC/Graphics & Demos/Rotate.XB
+XBASIC/Puzzle & Strategy/Yahtxb.XB
+```
 
 [MIT License](LICENSE)
