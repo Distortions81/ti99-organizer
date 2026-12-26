@@ -6,7 +6,9 @@ It skips duplicates, keeps cartridge pairs and multi-disk sets together, and ext
 
 ## Install
 
-With Go 1.25 or newer, run
+[Download for macOS, Linux or Windows](https://github.com/Distortions81/ti99-organizer/releases/latest) and unpack the archive. Run `./ti99-organizer` from that folder in a terminal, or `.\ti99-organizer.exe` in PowerShell.
+
+Or install with Go 1.25 or newer.
 
 ```sh
 go install github.com/Distortions81/ti99-organizer@latest
