@@ -30,10 +30,10 @@ func TestCleanCatalog(t *testing.T) {
 		t.Fatal(len(db))
 	}
 	p, _ := parseProgram(data)
-	if got := db[p.key]; got != (title{"BASIC", "Space", "", "Ship"}) {
+	if got := db[p.key]; got != (title{top: "BASIC", category: "Space", name: "Ship"}) {
 		t.Fatal(got)
 	}
-	if got := db[cartKey(cpu, grom)]; got != (title{"CARTS", "Arcade", "", "Space Ball"}) {
+	if got := db[cartKey(cpu, grom)]; got != (title{top: "CARTS", category: "Arcade", name: "Space Ball"}) {
 		t.Fatal(got)
 	}
 	orig := catalog

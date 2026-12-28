@@ -164,13 +164,15 @@ func TestProgramIdentity(t *testing.T) {
 	}
 	img := disk(t, b)
 	img[512+28] = 2
-	extractPrograms(img, func(string, program) { t.Fatal("overlapping allocation") })
+	if _, _, ok := directory(img); ok {
+		t.Fatal("overlapping allocation")
+	}
 }
 func TestLayout(t *testing.T) {
 	c := newCollection()
 	for i := 0; i < 552; i++ {
 		key := fmt.Sprint(i)
-		c.software[key] = item{title{"CARTS", "Arcade", "", "A Very Long Cartridge Game Name Testing " + key}, map[string]blob{".C": {}, ".G": {}}, key}
+		c.software[key] = item{title{top: "CARTS", category: "Arcade", name: "A Very Long Cartridge Game Name Testing " + key}, map[string]blob{".C": {}, ".G": {}}, key}
 	}
 	files, e := c.layout()
 	if e != nil {
@@ -178,7 +180,7 @@ func TestLayout(t *testing.T) {
 	}
 	pairs := 0
 	for name := range files {
-		if !strings.HasPrefix(name, "CARTS/Arcade/A/A Very Long Cartridge Game Name Testing ") {
+		if !strings.HasPrefix(name, "CARTS/Arcade/Other Arcade/Collection ") {
 			t.Fatal(name)
 		}
 		if strings.HasSuffix(name, ".C") {
@@ -224,7 +226,7 @@ func TestGroupAndTitles(t *testing.T) {
 	l := newCollection()
 	for i := 1; i <= 12; i++ {
 		p := fmt.Sprintf("Tunnels of Doom Disk %d", i)
-		l.software[p] = item{title{"DISKS", "Other", "", p}, map[string]blob{".DSK": {}}, p}
+		l.software[p] = item{title{top: "DISKS", category: "Other", name: p}, map[string]blob{".DSK": {}}, p}
 	}
 	tree, e := l.layout()
 	if e != nil {

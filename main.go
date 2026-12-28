@@ -17,7 +17,9 @@ import (
 )
 
 type options struct {
-	dry, extract bool
+	dry, extract, ea5, cleanup, csv bool
+	preset, tape                    string
+	limit                           int
 }
 
 func main() {
@@ -25,6 +27,12 @@ func main() {
 	build := flag.Bool("build-catalog", false, "build a new metadata TSV from an organized library directory or ZIP")
 	flag.BoolVar(&opt.dry, "dry-run", false, "scan and check the destination without writing")
 	flag.BoolVar(&opt.extract, "extract", true, "also extract short BASIC programs from disks")
+	flag.BoolVar(&opt.ea5, "ea5", true, "include likely standalone Editor/Assembler 5 programs")
+	flag.BoolVar(&opt.cleanup, "cleanup", false, "omit low-risk redundant disk images from output and include a CSV report")
+	flag.BoolVar(&opt.csv, "csv", true, "write Catalog.csv with output and source paths")
+	flag.StringVar(&opt.preset, "preset", "encore", "folder size preset: encore (500) or general (12000)")
+	flag.IntVar(&opt.limit, "limit", 0, "override the preset folder size (at least 4)")
+	flag.StringVar(&opt.tape, "tapedeck", "", "optional TapeDeck99 library.json to help classify unknown titles")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: ti99-organizer [options] SOURCE [DESTINATION]\n       ti99-organizer -build-catalog LIBRARY NEW_TSV\nSource is a folder, ZIP, TI file, or direct download URL. Destination defaults to the current directory.")
 		flag.PrintDefaults()
@@ -51,7 +59,7 @@ func main() {
 	}
 }
 
-var roots = []string{"BASIC", "XBASIC", "CARTS", "DISKS"}
+var roots = []string{"BASIC", "XBASIC", "CARTS", "DISKS", "EA5"}
 
 // Resolve symlinks even when the destination's last components are new.
 func resolve(name string) (string, error) {
@@ -89,7 +97,17 @@ func run(source, dest string, opt options) error {
 	if err = checkDest(dst); err != nil {
 		return err
 	}
+	if err = opt.defaults(); err != nil {
+		return err
+	}
 	lib := newCollection()
+	lib.opt = opt
+	if opt.tape != "" {
+		lib.tape, err = loadTape(opt.tape)
+		if err != nil {
+			return err
+		}
+	}
 	defer lib.close()
 	if err = scanSource(lib, source, dst, opt.extract); err != nil {
 		return err
@@ -97,6 +115,12 @@ func run(source, dest string, opt options) error {
 	layout, err := lib.layout()
 	if err != nil {
 		return err
+	}
+	if opt.csv || opt.cleanup {
+		if err = checkReport(dst); err != nil {
+			return err
+		}
+		layout["Catalog.csv"] = memory(lib.report())
 	}
 	if err = checkDest(dst); err != nil {
 		return err
@@ -107,6 +131,7 @@ func run(source, dest string, opt options) error {
 	}
 	fmt.Printf("%d BASIC, %d XBASIC, %d disks, %d cartridge files, %d extracted programs included, %d skipped\n", counts[".BAS"], counts[".XB"], counts[".DSK"], counts[".C"]+counts[".G"], lib.extracted, lib.skipped)
 	fmt.Printf("%d catalog matches, %d duplicates omitted\n", lib.matched, lib.duplicates)
+	fmt.Printf("%d E/A 5 programs (%d parts), %d disk images omitted by cleanup\n", lib.eaCount, counts[".TFI"], len(lib.omitted))
 	if opt.dry {
 		fmt.Printf("Dry run. Would write %d files to %s\n", len(layout), dst)
 		return nil

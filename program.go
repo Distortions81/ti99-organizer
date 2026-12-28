@@ -12,6 +12,7 @@ func word(b []byte, i int) int { return int(binary.BigEndian.Uint16(b[i:])) }
 type program struct {
 	key                         string
 	raw                         []byte
+	dependent                   bool
 	xb                          bool
 	hints                       []string
 	calls, sound, chars         int
@@ -60,6 +61,12 @@ func parseProgram(b []byte) (program, bool) {
 func (p *program) tokens(line []byte) {
 	for i := 0; i < len(line); i++ {
 		switch line[i] {
+		case 0x9f, 0xa0, 0xfd, 0xca: // OPEN, CLOSE, #, EOF
+			p.dependent = true
+		case 0xa9: // RUN with a program name or variable
+			if i+1 < len(line) && (line[i+1] == 0xc7 || line[i+1] == 0xc8 || line[i+1] < 128) {
+				p.dependent = true
+			}
 		case 0x83, 0x9a:
 			if line[i] == 0x83 {
 				p.xb = true
@@ -70,10 +77,12 @@ func (p *program) tokens(line []byte) {
 			return
 		case 0xc7, 0xc8:
 			if i+1 >= len(line) {
+				p.dependent = true
 				return
 			}
 			end := i + 2 + int(line[i+1])
 			if end > len(line) {
+				p.dependent = true
 				return
 			}
 			v := string(line[i+2 : end])
@@ -82,6 +91,10 @@ func (p *program) tokens(line []byte) {
 			}
 			if i > 0 && line[i-1] == 0x9d {
 				p.calls++
+				switch strings.ToUpper(v) {
+				case "INIT", "LINK", "LOAD", "PEEK", "PEEKV", "POKE", "POKEV", "FILES", "DSRLNK":
+					p.dependent = true
+				}
 				switch strings.ToUpper(v) {
 				case "JOYST":
 					p.joystick = true
@@ -101,6 +114,9 @@ func (p *program) tokens(line []byte) {
 			}
 			i = end - 1
 		case 0xc9:
+			if i+2 >= len(line) {
+				p.dependent = true
+			}
 			i += 2
 		case 0x82, 0xa3, 0xa4, 0xa7, 0xa8, 0xaa, 0xeb, 0xed, 0xee, 0xef, 0xf0:
 			p.xb = true
@@ -123,67 +139,4 @@ func validDisk(img []byte) bool {
 		return false
 	}
 	return string(img[13:16]) == "DSK" && word(img, 10) == len(img)/256
-}
-
-// Each TI file extent stores a 12-bit start sector and cumulative last
-// file sector. Reject loops and links into the directory or descriptors.
-func extractPrograms(img []byte, add func(string, program)) {
-	if !validDisk(img) {
-		return
-	}
-	count := len(img) / 256
-	used := make([]bool, count)
-	var ids []int
-	for i := 256; i < 512; i += 2 {
-		s := word(img, i)
-		if s == 0 {
-			break
-		}
-		if s < 2 || s >= count || used[s] {
-			return
-		}
-		used[s] = true
-		ids = append(ids, s)
-	}
-	for _, s := range ids {
-		f := img[s*256 : (s+1)*256]
-		n := word(f, 14)
-		if f[12]&0x83 != 1 || n == 0 || n > 64 {
-			continue
-		}
-		var sectors []int
-		good := true
-		for j := 28; j+2 < len(f) && len(sectors) < n && good; j += 3 {
-			start := int(f[j]) + 256*int(f[j+1]&15)
-			end := 1 + int(f[j+1]>>4) + 16*int(f[j+2])
-			if start < 2 || end <= len(sectors) || end > n || start+end-len(sectors) > count {
-				break
-			}
-			for len(sectors) < end {
-				if used[start] {
-					good = false
-					break
-				}
-				sectors = append(sectors, start)
-				used[start] = true
-				start++
-			}
-		}
-		if !good || len(sectors) != n {
-			for _, z := range sectors {
-				used[z] = false
-			}
-			continue
-		}
-		data := make([]byte, 0, n*256)
-		for _, z := range sectors {
-			data = append(data, img[z*256:(z+1)*256]...)
-		}
-		if f[16] != 0 {
-			data = data[:(n-1)*256+int(f[16])]
-		}
-		if p, ok := parseProgram(data); ok {
-			add(strings.Trim(string(f[:10]), " \x00"), p)
-		}
-	}
 }

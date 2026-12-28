@@ -16,11 +16,16 @@ import (
 
 // Ignore both the old "0 - A" and current "0-9 - A" alphabetical buckets.
 // Named subfolders carry disk set membership across reorganizations.
+var collectionPage = regexp.MustCompile("^Collection [0-9]+$")
 var rangeFolder = regexp.MustCompile("^(?:[A-Z0-9]|0-9|(?:0-9|[0-9A-Z]+) - [0-9A-Z]+|[A-Z0-9]+ [(][0-9]+[)])(?: [(][0-9]+[)])?$")
 
 func cartKey(cpu, grom []byte) string {
 	h := sha256.New()
-	h.Write([]byte{byte(len(cpu) / 8192)})
+	banks := len(cpu) / 8192
+	if banks >= 256 {
+		h.Write([]byte{0xff, byte(banks >> 8)})
+	}
+	h.Write([]byte{byte(banks)})
 	h.Write(cpu)
 	h.Write(grom)
 	return fmt.Sprintf("%x", h.Sum(nil))
@@ -41,7 +46,13 @@ func preferred(a, b title) bool {
 	return a.row() < b.row()
 }
 
-func (t title) row() string { return strings.Join([]string{t.top, t.category, t.group, t.name}, "\t") }
+func (t title) row() string {
+	row := strings.Join([]string{t.top, t.category, t.group, t.name}, "\t")
+	if t.subject != "" {
+		row += "\t" + t.subject
+	}
+	return row
+}
 
 func indexCleanTree(tree fs.FS, log io.Writer) (map[string]title, error) {
 	records := make(map[string]title)
@@ -50,6 +61,7 @@ func indexCleanTree(tree fs.FS, log io.Writer) (map[string]title, error) {
 		cpu, grom []byte
 	}
 	pairs := make(map[string]*pair)
+	ea := map[string][]tiFile{}
 	add := func(key string, t title) error {
 		if old, ok := records[key]; ok {
 			if old.top != t.top {
@@ -86,6 +98,11 @@ func indexCleanTree(tree fs.FS, log io.Writer) (map[string]title, error) {
 		ext := strings.ToUpper(path.Ext(p))
 		var top string
 		switch ext {
+		case ".TFI", ".TIFILES":
+			if !strings.HasPrefix(p, "EA5/") {
+				return nil
+			}
+			top = "EA5"
 		case ".BAS":
 			top = "BASIC"
 		case ".XB":
@@ -98,6 +115,28 @@ func indexCleanTree(tree fs.FS, log io.Writer) (map[string]title, error) {
 			return nil
 		}
 		fields := strings.Split(p, "/")
+		if top == "EA5" {
+			if len(fields) < 4 || len(fields) > 6 {
+				return fmt.Errorf("unexpected EA5 path %q", p)
+			}
+			img, e := readBounded(tree, p, 8192+128)
+			if e != nil {
+				return e
+			}
+			total += int64(len(img))
+			if total > 16<<30 {
+				return fmt.Errorf("catalog input exceeds 16 GiB")
+			}
+			part, ok := parseLoose(img, p)
+			if !ok {
+				return fmt.Errorf("invalid EA5 part %q", p)
+			}
+			ea[path.Dir(p)] = append(ea[path.Dir(p)], part)
+			return nil
+		}
+		if len(fields) == 5 && collectionPage.MatchString(fields[3]) {
+			fields = append(fields[:3], fields[4])
+		}
 		if len(fields) < 2 || len(fields) > 4 || fields[0] != top {
 			return fmt.Errorf("unexpected cleaned path %q", p)
 		}
@@ -107,19 +146,28 @@ func indexCleanTree(tree fs.FS, log io.Writer) (map[string]title, error) {
 			t.category = category(name)
 		} else {
 			t.category = fields[1]
-			if top == "DISKS" && len(fields) == 4 && !rangeFolder.MatchString(fields[2]) {
-				t.group = fields[2]
+			if len(fields) == 4 && !rangeFolder.MatchString(fields[2]) {
+				label := fields[2]
+				if top == "DISKS" && !subjects[t.category][label] {
+					t.group = label
+				} else {
+					t.subject = label
+				}
 			}
 		}
 		if name == "" {
 			return fmt.Errorf("missing name in %q", p)
 		}
-		for _, s := range []string{t.category, t.group, t.name} {
+		for _, s := range []string{t.category, t.group, t.name, t.subject} {
 			if s != "" && (len(s) > maxStem || clean(s) != s) {
 				return fmt.Errorf("invalid library label %q in %q", s, p)
 			}
 		}
-		b, e := readBounded(tree, p, 360*1024)
+		bound := 360 * 1024
+		if ext == ".C" {
+			bound = maxCart
+		}
+		b, e := readBounded(tree, p, bound)
 		if e != nil {
 			return e
 		}
@@ -140,11 +188,11 @@ func indexCleanTree(tree fs.FS, log io.Writer) (map[string]title, error) {
 				x = &pair{info: t}
 				pairs[stem] = x
 			}
-			dst, limit := &x.cpu, 16384
+			dst, limit := &x.cpu, maxCart
 			if ext == ".G" {
 				dst, limit = &x.grom, 40960
 			}
-			if len(b) == 0 || len(b) > limit || len(b)%8192 != 0 || *dst != nil {
+			if len(b) == 0 || (ext == ".C" && !validCPU(b)) || len(b) > limit || len(b)%8192 != 0 || *dst != nil {
 				return fmt.Errorf("invalid cartridge component %q", p)
 			}
 			*dst = b
@@ -159,6 +207,21 @@ func indexCleanTree(tree fs.FS, log io.Writer) (map[string]title, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	for dir, files := range ea {
+		var found []tiFile
+		chains(files, func(parts []tiFile) { found = parts })
+		if len(found) != len(files) {
+			return nil, fmt.Errorf("incomplete or ambiguous EA5 program %q", dir)
+		}
+		fields := strings.Split(dir, "/")
+		t := title{top: "EA5", category: fields[1], name: path.Base(dir)}
+		if len(fields) > 3 {
+			t.subject = fields[2]
+		}
+		if err := add(eaKey(found), t); err != nil {
+			return nil, err
+		}
 	}
 	for _, x := range pairs {
 		if err := add(cartKey(x.cpu, x.grom), x.info); err != nil {

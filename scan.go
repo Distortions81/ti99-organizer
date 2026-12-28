@@ -3,18 +3,18 @@ package main
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"slices"
 	"strings"
 )
 
-type title struct{ top, category, group, name string }
+type title struct{ top, category, group, name, subject string }
 type item struct {
 	title
 	parts  map[string]blob
@@ -24,8 +24,17 @@ type cartridge struct {
 	cpu, grom []byte
 	name      string
 	bad       bool
+	sources   []string
 }
 type collection struct {
+	opt                                     options
+	tape                                    map[string]tapeHint
+	origins                                 map[string][]origin
+	disks                                   map[string]diskInfo
+	loose                                   map[string][]tiFile
+	omitted                                 map[string]string
+	entries                                 []reportRow
+	eaCount                                 int
 	software                                map[string]item
 	carts                                   map[string]*cartridge
 	skipped, extracted, matched, duplicates int
@@ -34,7 +43,14 @@ type collection struct {
 }
 
 func newCollection() *collection {
-	return &collection{software: map[string]item{}, carts: map[string]*cartridge{}}
+	return &collection{
+		origins:  map[string][]origin{},
+		disks:    map[string]diskInfo{},
+		loose:    map[string][]tiFile{},
+		omitted:  map[string]string{},
+		software: map[string]item{},
+		carts:    map[string]*cartridge{},
+	}
 }
 func (c *collection) close() {
 	for _, z := range slices.Backward(c.archives) {
@@ -99,7 +115,7 @@ func (c *collection) program(p program, name, src string, extended bool, fromDis
 		return
 	}
 	name = programName(name, p.hints)
-	cat := category(name)
+	cat := c.topic(name)
 	if cat == "Other" {
 		cat = category(strings.Join(p.hints[:min(12, len(p.hints))], " "))
 		if cat == "Other" && len(p.hints) > 12 {
@@ -119,7 +135,7 @@ func (c *collection) program(p program, name, src string, extended bool, fromDis
 			cat = folderCategory(src)
 		}
 	}
-	c.add(p.key, item{title{top, cat, "", name}, map[string]blob{programExt(top): memory(p.raw)}, src})
+	c.add(p.key, item{title{top: top, category: cat, name: name, subject: c.subject(cat, name, strings.Join(p.hints, " "))}, map[string]blob{programExt(top): memory(p.raw)}, src})
 }
 
 func (c *collection) scan(tree fs.FS, extract bool) error {
@@ -133,6 +149,9 @@ func (c *collection) scan(tree fs.FS, extract bool) error {
 	slices.Sort(keys)
 	for _, key := range keys {
 		c.cart(key, *c.carts[key])
+	}
+	for _, dir := range slices.Sorted(maps.Keys(c.loose)) {
+		c.assembly(c.loose[dir], "")
 	}
 	if len(c.software) == 0 {
 		return errors.New("no supported TI-99 software found")
@@ -197,7 +216,9 @@ func (c *collection) walk(tree fs.FS, prefix string, extract bool) error {
 			max = 360 * 1024
 		case ".RPK":
 			max = 1024 * 1024
-		case ".C", ".G", ".GRM", ".BIN", ".ROM", ".BAS", ".XB", ".TFI", ".TIFILES", ".B99", ".X99":
+		case ".C", ".BIN", ".ROM":
+			max = maxCart
+		case ".G", ".GRM", ".BAS", ".XB", ".TFI", ".TIFILES", ".B99", ".X99":
 		default:
 			// TI archives also contain extensionless TIFILES and raw PROGRAMs.
 			if ext != "" {
@@ -229,35 +250,7 @@ func (c *collection) walk(tree fs.FS, prefix string, extract bool) error {
 				c.skip(full, "unsupported sector image")
 				return nil
 			}
-			h := sha256.Sum256(b)
-			key := fmt.Sprintf("%x", h)
-			if _, ok := c.software[key]; ok {
-				c.duplicates++
-				return nil
-			}
-			vol := strings.Trim(string(b[:10]), " \x00")
-			label := diskName(name, vol)
-			var programs []title
-			if extract {
-				extractPrograms(b, func(n string, pr program) {
-					if vague(n) {
-						n = label + " " + n
-					}
-					c.program(pr, n, full, pr.xb, true)
-					programs = append(programs, c.software[pr.key].title)
-				})
-			}
-			// A matched disk still contributes its extracted programs. Only
-			// unknown images need a title and category inferred from them.
-			if t, ok := catalog[key]; ok && t.top == "DISKS" {
-				c.add(key, item{t, map[string]blob{".DSK": {tree: tree, name: p, hash: h}}, full})
-				return nil
-			}
-			if len(programs) == 1 && vague(name) && !vague(programs[0].name) {
-				label = programs[0].name
-			}
-			cat := diskCategory(label, vol, full, b, programs)
-			c.add(key, item{title{"DISKS", cat, "", label}, map[string]blob{".DSK": {tree: tree, name: p, hash: h}}, full})
+			c.readDisk(tree, p, full, name, b, extract)
 		case ".RPK":
 			desc, a, g, e := rpk(b)
 			if e != nil {
@@ -289,7 +282,7 @@ func (c *collection) walk(tree fs.FS, prefix string, extract bool) error {
 						}
 					}
 					_, known := catalog[cartKey(nil, b)]
-					if matched || code == "G" && (len(b) > 16384 || len(b)%8192 == 6144 || known) {
+					if matched || code == "G" && len(b) <= 40960 && (len(b) > 16384 || len(b)%8192 == 6144 || known) {
 						gromBin = code == "G"
 						name = name[:len(name)-1]
 					}
@@ -309,10 +302,14 @@ func (c *collection) walk(tree fs.FS, prefix string, extract bool) error {
 				pair.bad = true
 			}
 			*slot = b
+			pair.sources = append(pair.sources, full)
 		default:
 			if bytes.HasPrefix(b, []byte("\x07TIFILES")) {
 				if len(b) < 128 || b[10]&0x83 != 1 {
 					c.skip(full, "not a TIFILES PROGRAM")
+					return nil
+				}
+				if c.opt.ea5 && c.loosePart(b, full) {
 					return nil
 				}
 				b = b[128:]
@@ -334,11 +331,22 @@ func (c *collection) walk(tree fs.FS, prefix string, extract bool) error {
 				return nil
 			}
 			c.program(pr, name, full, ext == ".XB" || ext == ".X99" || pr.xb, false)
+			c.origin(pr.key, origin{source: full})
 		}
 		return nil
 	})
 }
 
+const maxCart = 4 << 20
+
+func validCPU(b []byte) bool {
+	if len(b) <= 16384 {
+		return len(b)%8192 == 0
+	}
+	// Larger images must look like a banked TI cartridge. Avoid treating
+	// arbitrary large .BIN downloads as console software.
+	return len(b) <= maxCart && len(b)&(len(b)-1) == 0 && b[0] == 0xaa
+}
 func (c *collection) cart(src string, p cartridge) {
 	a, g := p.cpu, p.grom
 	if p.bad {
@@ -351,7 +359,7 @@ func (c *collection) cart(src string, p cartridge) {
 			g = append(g, g[n-4096+i]|g[n-2048+i])
 		}
 	}
-	if len(a)+len(g) == 0 || len(a)%8192 != 0 || len(a) > 16384 || len(g)%8192 != 0 || len(g) > 40960 {
+	if len(a)+len(g) == 0 || !validCPU(a) || len(g)%8192 != 0 || len(g) > 40960 {
 		c.skip(src, "unsupported cartridge geometry")
 		return
 	}
@@ -380,6 +388,13 @@ func (c *collection) cart(src string, p cartridge) {
 			}
 		}
 	}
-	t := title{top: "CARTS", name: name}
+	cat := c.topic(name)
+	t := title{top: "CARTS", name: name, category: cat, subject: c.subject(cat, name, "")}
+	if len(p.sources) == 0 {
+		p.sources = []string{src}
+	}
+	for _, source := range p.sources {
+		c.origin(key, origin{source: source})
+	}
 	c.add(key, item{t, parts, src})
 }

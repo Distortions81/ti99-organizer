@@ -25,7 +25,12 @@ var rules []rule
 func init() {
 	for row := range strings.Lines(titles) {
 		f := strings.Split(strings.TrimSpace(row), "\t")
-		catalog[f[0]] = title{f[1], f[2], f[3], f[4]}
+		t := title{top: f[1], category: f[2], group: f[3], name: f[4]}
+		if len(f) > 5 {
+			t.subject = f[5]
+			rememberSubject(f[2], f[5])
+		}
+		catalog[f[0]] = t
 	}
 	for row := range strings.Lines(topics) {
 		name, expr, _ := strings.Cut(strings.TrimSpace(row), "\t")
